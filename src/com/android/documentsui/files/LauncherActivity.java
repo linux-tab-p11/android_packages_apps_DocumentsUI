@@ -70,9 +70,16 @@ public class LauncherActivity extends Activity {
     private void launch() {
         ActivityManager activities = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
 
-        Intent intent = findTask(activities);
-        if (intent != null) {
-            if (restoreTask(intent)) {
+        // An explicit request for a new instance (e.g. "New window" in desktop mode) always
+        // gets its own task.
+        if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0) {
+            startTask();
+            return;
+        }
+
+        AppTask task = findTask(activities);
+        if (task != null) {
+            if (restoreTask(task)) {
                 return;
             } else {
                 // We failed to restore the task. It may happen when system was just updated and we
@@ -85,13 +92,13 @@ public class LauncherActivity extends Activity {
         startTask();
     }
 
-    private @Nullable Intent findTask(ActivityManager activities) {
+    private @Nullable AppTask findTask(ActivityManager activities) {
         List<AppTask> tasks = activities.getAppTasks();
         for (AppTask task : tasks) {
             Intent intent = task.getTaskInfo().baseIntent;
             Uri uri = intent.getData();
             if (isLaunchUri(uri)) {
-                return intent;
+                return task;
             }
         }
         return null;
@@ -111,18 +118,21 @@ public class LauncherActivity extends Activity {
         startActivity(intent);
     }
 
-    private boolean restoreTask(Intent intent) {
+    private boolean restoreTask(AppTask task) {
         if (DEBUG) {
-            Log.d(TAG, "Restoring existing task > " + intent.getData());
+            Log.d(TAG, "Restoring existing task > " + task.getTaskInfo().baseIntent.getData());
         }
         try {
-            // TODO: This doesn't appear to restore a task once it has stopped running.
-            startActivity(intent);
+            // Bring the existing task back instead of starting its base intent again: the base
+            // intent carries FLAG_ACTIVITY_MULTIPLE_TASK | FLAG_ACTIVITY_NEW_DOCUMENT
+            // (documentLaunchMode="always"), so starting it creates a second task. In desktop
+            // mode that shows up as a second window next to the existing one. moveToFront()
+            // also restarts a task that is no longer running.
+            task.moveToFront();
 
             return true;
         } catch (Exception e) {
-            Log.w(TAG, "Failed to restore task > " + intent.getData() +
-                    ". Clear all existing tasks and start a new one.", e);
+            Log.w(TAG, "Failed to restore task. Clear all existing tasks and start a new one.", e);
         }
 
         return false;
